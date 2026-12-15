@@ -1,0 +1,26 @@
+:root { --bg:#f7f5f0; --panel:#edeae3; --ink:#1a1a18; --muted:#6f6c64; --line:#d6d2c7; --bad:#a3262a; --ok:#2f6b3f; }
+#product-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:20px; max-width:1100px; margin:24px auto; padding:0 20px; }
+#product-grid .empty { grid-column:1/-1; background:var(--panel); color:var(--muted); text-align:center; padding:48px 16px; font:500 22px "Playfair Display", Georgia, serif; }
+.card { border:1px solid var(--line); background:var(--bg); padding:16px; display:grid; gap:6px; align-content:start; }
+.card h3 { font:500 20px "Playfair Display", Georgia, serif; margin:0; }
+.card p { margin:0; } .card .cat { color:var(--muted); text-transform:capitalize; } .card .stock { color:var(--muted); font-size:14px; }
+.card s { color:var(--muted); } .badge { background:var(--ink); color:var(--bg); font-size:12px; padding:2px 6px; white-space:nowrap; }
+.card button { margin-top:8px; }
+button.primary, button.ghost { font:inherit; cursor:pointer; border:1px solid var(--ink); border-radius:0; padding:10px 18px; }
+button.primary { background:var(--ink); color:var(--bg); } button.ghost { background:none; color:var(--ink); }
+button:disabled { opacity:.5; cursor:not-allowed; }
+button:focus-visible, select:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
+.shop-status { max-width:1100px; margin:16px auto 0; padding:0 20px; min-height:1.5em; color:var(--ok); }
+.shop-status.bad { color:var(--bad); }
+.buy-dialog { border:1px solid var(--ink); border-radius:0; background:var(--bg); color:var(--ink); padding:24px; width:min(94vw,560px); max-height:92vh; overflow:auto; font-family:"DM Sans", system-ui, sans-serif; }
+.buy-dialog::backdrop { background:rgba(26,26,24,.45); }
+.buy-dialog h2 { font:500 24px "Playfair Display", Georgia, serif; margin:0 0 4px; }
+.buy-dialog p { margin:0; } .buy-each { color:var(--muted); }
+.buy-error { min-height:1.5em; margin:8px 0 !important; color:var(--bad); }
+.buy-fields { display:grid; grid-template-columns:1fr 1fr; gap:12px 14px; }
+.buy-fields label { display:grid; gap:4px; font-weight:500; min-width:0; }
+.buy-fields label:last-child { grid-column:1 / -1; }
+.buy-fields input, .buy-fields select { font:inherit; font-weight:400; color:inherit; background:var(--bg); border:1px solid var(--ink); border-radius:0; padding:8px 10px; width:100%; }
+.buy-fields [aria-invalid="true"] { border-color:var(--bad); outline:2px solid var(--bad); outline-offset:1px; }
+.buy-total { font-weight:500; margin-top:14px !important; } .buy-actions { display:flex; gap:10px; justify-content:flex-end; margin-top:16px; }
+@media (max-width:520px) { .buy-fields { grid-template-columns:1fr; } }

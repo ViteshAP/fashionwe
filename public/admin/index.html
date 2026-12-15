@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Fashionwe admin</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body>
+  <main id="login" hidden>
+    <p class="eyebrow">FASHIONWE / PRIVATE AREA</p>
+    <h1>Admin sign in</h1>
+    <form id="login-form" autocomplete="on">
+      <label>Email <input name="email" type="email" autocomplete="username" required maxlength="254"></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required maxlength="128"></label>
+      <button type="submit">Sign in</button>
+      <p class="msg" role="alert" aria-live="polite"></p>
+    </form>
+  </main>
+
+  <main id="app" hidden>
+    <header class="bar"><div><p class="eyebrow">FASHIONWE / PRIVATE AREA</p><h1>Store dashboard</h1></div><span id="who"></span><button id="logout" class="ghost">Sign out</button></header>
+    <p class="msg" id="app-msg" role="status" aria-live="polite"></p>
+
+    <section class="stats" aria-label="Store statistics">
+      <article><span>Products</span><strong id="stat-products">—</strong></article>
+      <article><span>Orders</span><strong id="stat-orders">—</strong></article>
+      <article><span>Awaiting fulfilment</span><strong id="stat-placed">—</strong></article>
+      <article><span>Paid sales</span><strong id="stat-paid">₹0.00</strong></article>
+      <article><span>Unpaid order value</span><strong id="stat-pending">₹0.00</strong></article>
+    </section>
+
+    <section class="panel contact-panel" aria-labelledby="contact-heading">
+      <div class="contact-heading"><div><h2 id="contact-heading">Contact information</h2><p class="contact-current" id="contact-current" aria-live="polite">Loading saved contact details…</p></div><button type="button" id="contact-edit" class="ghost">Edit</button></div>
+      <form id="contact-form" class="contact-form" hidden>
+        <label>Mobile number <input name="mobile" type="tel" inputmode="tel" autocomplete="tel" maxlength="30" required></label>
+        <label>Email address <input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+        <div class="contact-actions"><button type="submit" id="contact-save">Save</button><button type="button" id="contact-cancel" class="ghost">Cancel</button></div>
+        <p class="msg" id="contact-msg" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+
+    <details class="panel">
+      <summary>Add a product</summary>
+      <form id="add-form" class="grid">
+        <label>Name <input name="name" required minlength="2" maxlength="120"></label>
+        <label>Category
+          <select name="category"><option value="women">Women</option><option value="men">Men</option><option value="kids">Kids</option></select></label>
+        <label>Price <input name="price" type="number" min="0" max="1000000" step="0.01" required></label>
+        <label>Stock (for products without sizes) <input name="stock" type="number" min="0" max="1000000" step="1" value="0"></label>
+        <label>Sizes <input name="sizes" type="text" maxlength="420" placeholder="XS, S, M, L, XL" aria-describedby="sizes-help"></label>
+        <label>Availability by size <input name="size_stock" type="text" maxlength="420" placeholder="10, 8, 5, 4, 2" aria-describedby="sizes-help"></label>
+        <small id="sizes-help">Enter size names and stock counts in matching order, separated by commas. Leave both blank for products without sizes.</small>
+        <label>Product image <input name="image" type="file" accept="image/jpeg,image/png,image/webp"></label>
+        <button type="submit">Add product</button>
+      </form>
+    </details>
+
+    <div class="scroll" role="region" aria-label="Products; scroll horizontally on small screens" tabindex="0">
+      <table>
+        <thead><tr><th>Product</th><th>Category</th><th>Image</th><th>Price</th><th>Total stock</th><th>Availability</th><th>Sizes</th><th>Stock by size (same order)</th><th>Offer name</th><th>Discount %</th><th>Ends</th><th>Actions</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+
+    <section class="panel orders-panel" aria-labelledby="orders-heading">
+      <div class="orders-heading"><div><h2 id="orders-heading">Customer orders</h2><p>Payment status is a manual admin record. Verify payment externally; no payment gateway is connected.</p></div><button type="button" id="orders-refresh" class="ghost">Refresh orders</button></div>
+      <p id="orders-msg" class="msg" role="status" aria-live="polite"></p>
+      <div class="scroll" role="region" aria-label="Customer orders; scroll horizontally on small screens" tabindex="0">
+        <table class="orders-table"><thead><tr><th>Order</th><th>Customer</th><th>Item</th><th>Total</th><th>Delivery</th><th>Placed</th><th>Payment</th><th>Status</th><th>Update</th></tr></thead><tbody id="order-rows"></tbody></table>
+      </div>
+    </section>
+  </main>
+  <script src="/admin/admin.js"></script>
+</body>
+</html>
