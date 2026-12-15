@@ -14,7 +14,7 @@ The app binds to localhost and runs with Flask debug mode disabled. For producti
 
 ## Deploy on Render
 
-The included `render.yaml` configures a single Gunicorn web service with a persistent disk for the SQLite database and uploaded product images. Connect the GitHub repository to Render and create the service from the Blueprint. Render generates `FASHIONWE_SECRET_KEY` during service creation. Keep the service at one instance while using SQLite and local image storage. A persistent disk requires a paid web service.
+The included `render.yaml` configures a free demo web service. Connect the GitHub repository to Render and create the service from the Blueprint. Render generates `FASHIONWE_SECRET_KEY` during service creation. The demo stores its SQLite database and uploaded product images in temporary storage; customer accounts, orders, and uploaded images can disappear when Render restarts, redeploys, or spins the service down. Do not use this free setup for real customers or orders. A persistent disk requires a paid web service.
 
 ## Storefront
 
