@@ -48,7 +48,7 @@ SESSION_SECONDS, IDLE_SECONDS = 604800, 86400
 ADMIN_COOKIE = "__Host-admin_sid" if PRODUCTION else "admin_sid"
 ADMIN_IDLE_SECONDS, ADMIN_ABSOLUTE_SECONDS = 1800, 28800
 MAX_IMAGE_BYTES, MAX_IMAGE_REQUEST_BYTES, MAX_IMAGE_PIXELS = 5 * 1024 * 1024, 5 * 1024 * 1024 + 64 * 1024, 25_000_000
-PRODUCT_IMAGE_DIR = PUBLIC / "product-images"
+PRODUCT_IMAGE_DIR = Path(os.environ.get("FASHIONWE_PRODUCT_IMAGE_DIR", PUBLIC / "product-images"))
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 COMMON_PASSWORDS = {line.strip().casefold() for line in (ROOT / "common-passwords.txt").read_text(encoding="utf-8").splitlines() if line.strip()}
 LIMITS = {}

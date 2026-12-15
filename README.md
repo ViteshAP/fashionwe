@@ -12,6 +12,10 @@ Fashionwe is a Flask and SQLite storefront for women, men, and kids. It keeps th
 
 The app binds to localhost and runs with Flask debug mode disabled. For production, set `ENVIRONMENT=production`, use a persistent database path, set a secret of at least 32 characters, serve behind one trusted HTTPS reverse proxy, and ensure the proxy overwrites forwarded headers. The app uses secure host-only cookies and HTTPS redirects in production.
 
+## Deploy on Render
+
+The included `render.yaml` configures a single Gunicorn web service with a persistent disk for the SQLite database and uploaded product images. Connect the GitHub repository to Render and create the service from the Blueprint. Render generates `FASHIONWE_SECRET_KEY` during service creation. Keep the service at one instance while using SQLite and local image storage. A persistent disk requires a paid web service.
+
 ## Storefront
 
 All product pages load current products, categories, image paths, stock, prices, and active offers from `GET /api/products`. Product detail pages use the `?id=` product identifier. Mobile pages use the shared accessible menu. Product cards support direct checkout, a persistent local browser bag, and a persistent local browser wishlist. Cart quantities are capped by current stock and ten units. Checkout is per item, matching the existing one-product-per-order SQLite model.

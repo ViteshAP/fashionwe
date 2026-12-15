@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: fashionwe
+    runtime: python
+    plan: starter
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 1
+    healthCheckPath: /
+    disk:
+      name: fashionwe-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: FASHIONWE_SECRET_KEY
+        generateValue: true
+      - key: FASHIONWE_DATABASE
+        value: /var/data/database.db
+      - key: FASHIONWE_PRODUCT_IMAGE_DIR
+        value: /var/data/product-images
