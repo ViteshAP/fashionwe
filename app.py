@@ -81,6 +81,25 @@ def connect_db():
         db.close()
 
 
+def bootstrap_admin(db):
+    """Create the first admin from deployment secrets when the DB has none."""
+    email = os.environ.get("FASHIONWE_ADMIN_EMAIL", "").strip().lower()
+    password = os.environ.get("FASHIONWE_ADMIN_PASSWORD", "")
+    if not email and not password:
+        return
+    if not email or not password:
+        raise RuntimeError("Set both FASHIONWE_ADMIN_EMAIL and FASHIONWE_ADMIN_PASSWORD")
+    if len(email) > 254 or not EMAIL_RE.fullmatch(email):
+        raise RuntimeError("FASHIONWE_ADMIN_EMAIL must be a valid email address")
+    if len(password) < 14 or len(password) > 128 or password.casefold() in COMMON_PASSWORDS:
+        raise RuntimeError("FASHIONWE_ADMIN_PASSWORD must be 14-128 characters and not a common password")
+    if not hasher:
+        raise RuntimeError("Install the server dependencies before bootstrapping an admin")
+    if db.execute("SELECT 1 FROM admins LIMIT 1").fetchone():
+        return
+    db.execute("INSERT INTO admins(email,password_hash) VALUES(?,?)", (email, hasher.hash(password)))
+
+
 def init_db():
     DATABASE.parent.mkdir(parents=True, exist_ok=True)
     with connect_db() as db:
@@ -100,6 +119,7 @@ def init_db():
         CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id);
         CREATE TABLE IF NOT EXISTS store_contact(id INTEGER PRIMARY KEY CHECK(id=1),mobile TEXT NOT NULL DEFAULT '',email TEXT NOT NULL,updated_at INTEGER NOT NULL);
         """)
+        bootstrap_admin(db)
         db.execute("INSERT OR IGNORE INTO store_contact(id,mobile,email,updated_at) VALUES(1,'','hello@fashionwe.com',?)", (int(time.time()),))
         order_columns = {row["name"] for row in db.execute("PRAGMA table_info(orders)")}
         for column in ("ship_phone", "ship_country", "ship_state", "ship_district", "ship_area", "ship_door_no", "ship_pincode"):
