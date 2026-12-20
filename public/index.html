@@ -24,14 +24,16 @@
   <main>
     <section class="hero">
       <div class="hero-copy">
-        <p class="eyebrow">YOUR STYLE, YOUR STORY</p>
-        <h1>Feel good.<br>Look <em>like you.</em></h1>
-        <p>Everyday pieces, chosen to make getting dressed feel a little more like you.</p>
-        <a class="button button-dark" href="products.html">Explore the collection <span aria-hidden="true">→</span></a>
+        <p class="eyebrow" id="hero-eyebrow">NEW SEASON · 2026</p>
+        <h1 id="hero-headline">Everyday <em>elegance</em>, woven for every story.</h1>
+        <p id="hero-description">Thoughtful silhouettes across everyday essentials and occasion wear for the whole family.</p>
+        <div class="hero-actions"><a class="button button-dark" id="hero-primary" href="products.html">Shop the collection <span aria-hidden="true">→</span></a><a class="button button-light" id="hero-secondary" href="women.html">Explore categories</a></div>
+        <div class="hero-stats" aria-label="Store highlights"><div><strong id="hero-product-count">0</strong><span>STYLES IN STORE</span></div><div><strong>03</strong><span>COLLECTIONS</span></div><a href="contact.html"><strong>Ask</strong><span>PERSONAL HELP</span></a></div>
       </div>
-      <div class="hero-art" role="img" aria-label="Fashionwe collection in warm natural tones">
+      <div class="hero-art" id="hero-art" role="img" aria-label="Featured Fashionwe collection">
         <span class="hero-stamp">Made for<br>your every day</span>
         <span class="hero-caption">THE NEW SEASON / 01</span>
+        <a class="featured-piece" id="featured-piece" hidden></a>
       </div>
     </section>
     <section class="category-section">
@@ -47,10 +49,40 @@
       <p id="products-message" class="catalog-message" role="status" aria-live="polite">Loading the collection…</p>
       <div id="product-grid" class="product-grid"></div>
     </section>
+    <section class="style-guide" aria-labelledby="style-guide-title">
+      <div class="style-guide-intro">
+        <p class="eyebrow">A GOOD PLACE TO START</p>
+        <h2 id="style-guide-title">Find your kind<br>of <em>everyday.</em></h2>
+        <p>Some days call for a fresh favourite. Others call for something easy and familiar. Browse at your own pace and choose what feels like you.</p>
+        <a class="button button-dark" href="products.html">Find your next favourite <span aria-hidden="true">→</span></a>
+      </div>
+      <div class="style-guide-list">
+        <a class="style-guide-card" href="women.html"><span class="style-guide-number">01</span><span><strong>For her</strong><small>Everyday style, your way.</small></span><span class="style-guide-arrow" aria-hidden="true">↗</span></a>
+        <a class="style-guide-card" href="men.html"><span class="style-guide-number">02</span><span><strong>For him</strong><small>Easy pieces for the everyday.</small></span><span class="style-guide-arrow" aria-hidden="true">↗</span></a>
+        <a class="style-guide-card" href="kids.html"><span class="style-guide-number">03</span><span><strong>For little ones</strong><small>Little looks, lots of personality.</small></span><span class="style-guide-arrow" aria-hidden="true">↗</span></a>
+      </div>
+    </section>
+    <section class="how-to-shop">
+      <div class="how-to-shop-heading"><p class="eyebrow">MADE EASY TO EXPLORE</p><h2>A little less scrolling.<br>A little more <em>you.</em></h2></div>
+      <div class="shop-steps">
+        <article><span>01</span><h3>Start with a category</h3><p>Head straight to women, men, or kids, or browse everything in one place.</p></article>
+        <article><span>02</span><h3>Find the right fit</h3><p>Check product details and available sizes before choosing your favourite.</p></article>
+        <article><span>03</span><h3>Save what you love</h3><p>Keep a favourite close in your wishlist while you explore the collection.</p></article>
+      </div>
+    </section>
+    <section class="styling-enquiry" aria-labelledby="styling-enquiry-title">
+      <div>
+        <p class="eyebrow">PERSONAL STYLING</p>
+        <h2 id="styling-enquiry-title">Have a question about a<br class="desktop-break"> piece?</h2>
+        <p>Our team is happy to help with sizing, fabric and custom requests — for weddings, gifting or everyday wear.</p>
+      </div>
+      <a href="contact.html" class="styling-enquiry-link">Make an enquiry <span aria-hidden="true">→</span></a>
+    </section>
     <section class="brand-note"><p class="eyebrow">A NOTE FROM FASHIONWE</p><h2>Good clothes should<br><em>feel like you.</em></h2><a class="text-link" href="about.html">Get to know us →</a></section>
   </main>
   <footer class="site-footer"><a class="footer-brand" href="/">fashionwe</a><p>Wear your way. Every day.</p><div><a href="contact.html">Contact</a><a href="about.html">About</a><a href="wishlist.html">Wishlist</a></div><small>© <span id="year"></span> Fashionwe</small></footer>
   <script src="js/main.js"></script>
   <script src="js/products.js?v=sizes-archive"></script>
+  <script src="js/homepage.js"></script>
 </body>
 </html>

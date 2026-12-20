@@ -147,6 +147,35 @@ class AdminTests(unittest.TestCase):
         removed = self.client.delete(f"/api/admin/products/{product_id}", base_url=self.base, headers=self.headers())
         self.assertEqual(removed.status_code, 200)
 
+    def test_product_accepts_multiple_images_and_can_remove_one(self):
+        self.sign_in()
+        product_id = self.add_product().json["id"]
+        files = []
+        for name, color in (("front.png", "red"), ("back.png", "blue")):
+            output = io.BytesIO()
+            Image.new("RGB", (20, 20), color).save(output, format="PNG")
+            files.append((io.BytesIO(output.getvalue()), name, "image/png"))
+        response = self.client.post(
+            f"/api/admin/products/{product_id}/image",
+            base_url=self.base,
+            headers={"Origin": self.base, "X-CSRF-Token": self.csrf},
+            data={"images": files},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(response.status_code, 200, response.json)
+        image_urls = response.json["image_urls"]
+        self.assertEqual(len(image_urls), 2)
+        public = next(item for item in self.client.get("/api/products").json if item["id"] == product_id)
+        self.assertEqual(public["image_urls"], image_urls)
+        removed = self.client.delete(
+            f"/api/admin/products/{product_id}/image",
+            base_url=self.base,
+            headers=self.headers(),
+            json={"image_url": image_urls[0]},
+        )
+        self.assertEqual(removed.status_code, 200)
+        self.assertEqual(removed.json["image_urls"], image_urls[1:])
+
     def test_order_dashboard_statuses_payment_and_safe_product_deletion(self):
         self.sign_in()
         product_id = self.add_product(stock=4).json["id"]
@@ -203,7 +232,8 @@ class AdminTests(unittest.TestCase):
         image_response.close()
         replaced = self.upload_image(product_id, original.getvalue(), "replacement.png")
         self.assertEqual(replaced.status_code, 200)
-        self.assertFalse(first_path.exists())
+        self.assertTrue(first_path.exists())
+        self.assertEqual(len(replaced.json["image_urls"]), 2)
         self.assertIn("image_url", self.client.get("/api/products").json[0])
         fake = self.upload_image(product_id, b"<svg onload='alert(1)'></svg>", "fake.svg")
         self.assertEqual(fake.status_code, 400)

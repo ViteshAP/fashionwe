@@ -11,14 +11,64 @@ document.addEventListener("DOMContentLoaded", function () {
   var year = document.getElementById("year");
   if (year) year.textContent = String(new Date().getFullYear());
   var count = document.getElementById("cart-count");
+  enhanceHeaderActions();
   function updateCartCount() {
     var current = readStore("fashionwe-cart");
-    if (count) count.textContent = String(current.reduce(function (total, item) { return total + (Number(item.quantity) || 1); }, 0));
+    if (count) {
+      var total = current.reduce(function (sum, item) { return sum + (Number(item.quantity) || 1); }, 0);
+      count.textContent = String(total);
+      var bag = count.closest('a[href$="cart.html"]');
+      if (bag) bag.setAttribute("aria-label", "Bag, " + total + (total === 1 ? " item" : " items"));
+    }
   }
   updateCartCount();
   document.addEventListener("fashionwe:cart-updated", updateCartCount);
   initAuth();
 });
+
+function makeHeaderIcon(kind) {
+  var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.7");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  var shapes = kind === "heart"
+    ? [["path", { d: "M20.8 4.7a5.5 5.5 0 0 0-7.8 0L12 5.8l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.4 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z" }]]
+    : kind === "bag"
+      ? [["path", { d: "M5.5 8h13l1 13h-15z" }], ["path", { d: "M9 8V6a3 3 0 0 1 6 0v2" }]]
+      : [["circle", { cx: "12", cy: "8", r: "3.5" }], ["path", { d: "M5 21a7 7 0 0 1 14 0" }]];
+  shapes.forEach(function (shape) {
+    var node = document.createElementNS("http://www.w3.org/2000/svg", shape[0]);
+    Object.keys(shape[1]).forEach(function (attribute) { node.setAttribute(attribute, shape[1][attribute]); });
+    svg.appendChild(node);
+  });
+  return svg;
+}
+
+function enhanceHeaderActions() {
+  var links = document.querySelector(".header-links");
+  if (!links) return;
+  var wishlist = links.querySelector('a[href$="wishlist.html"]');
+  var bag = links.querySelector('a[href$="cart.html"]');
+  [[wishlist, "heart", "Wishlist", "header-action-wishlist"], [bag, "bag", "Bag", "header-action-bag"]].forEach(function (item) {
+    var link = item[0];
+    if (!link) return;
+    link.classList.add("header-action", item[3]);
+    link.setAttribute("aria-label", item[2]);
+    var labelNode = Array.from(link.childNodes).find(function (node) { return node.nodeType === Node.TEXT_NODE && node.textContent.trim(); });
+    if (labelNode) {
+      var label = document.createElement("span");
+      label.className = "header-action-label";
+      label.textContent = labelNode.textContent.trim();
+      link.replaceChild(label, labelNode);
+    }
+    link.insertBefore(makeHeaderIcon(item[1]), link.firstChild);
+  });
+}
 
 function initAuth() {
   var links = document.querySelector(".header-links");
@@ -26,8 +76,12 @@ function initAuth() {
   if (!links || !header) return;
   var trigger = document.createElement("button");
   trigger.type = "button";
-  trigger.className = "auth-trigger";
-  trigger.textContent = "Login";
+  trigger.className = "auth-trigger header-action";
+  var triggerLabel = document.createElement("span");
+  triggerLabel.className = "header-action-label";
+  triggerLabel.textContent = "Login";
+  trigger.append(makeHeaderIcon("user"), triggerLabel);
+  trigger.setAttribute("aria-label", "Login");
   trigger.setAttribute("aria-haspopup", "dialog");
   trigger.setAttribute("aria-expanded", "false");
   links.appendChild(trigger);
@@ -166,7 +220,8 @@ function initAuth() {
   }
   function setUser(value) {
     user = value;
-    trigger.textContent = value ? "Hi, " + value.name.trim().split(/\s+/)[0] : "Login";
+    triggerLabel.textContent = value ? "Hi, " + value.name.trim().split(/\s+/)[0] : "Login";
+    trigger.setAttribute("aria-label", value ? "Account for " + value.name.trim().split(/\s+/)[0] : "Login");
     trigger.setAttribute("aria-haspopup", value ? "menu" : "dialog");
     menu.hidden = true;
     trigger.setAttribute("aria-expanded", "false");

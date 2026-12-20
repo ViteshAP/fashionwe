@@ -113,14 +113,19 @@ def init_db():
         CREATE TABLE IF NOT EXISTS admin_sessions(id_hash TEXT PRIMARY KEY,admin_id INTEGER NOT NULL REFERENCES admins(id) ON DELETE CASCADE,csrf TEXT NOT NULL,created_at INTEGER NOT NULL,last_seen_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,ip TEXT,user_agent TEXT);
         CREATE INDEX IF NOT EXISTS idx_admin_sessions_admin ON admin_sessions(admin_id);
         CREATE INDEX IF NOT EXISTS idx_admin_sessions_expiry ON admin_sessions(expires_at);
-        CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY,name TEXT NOT NULL,category TEXT NOT NULL CHECK(category IN ('women','men','kids')),price_minor INTEGER NOT NULL CHECK(price_minor>=0),stock INTEGER NOT NULL CHECK(stock>=0),offer_label TEXT,offer_percent INTEGER CHECK(offer_percent BETWEEN 1 AND 90),offer_ends_at TEXT,image_url TEXT,is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0,1)),sizes TEXT NOT NULL DEFAULT '[]',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT);
+        CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY,name TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',category TEXT NOT NULL CHECK(category IN ('women','men','kids')),price_minor INTEGER NOT NULL CHECK(price_minor>=0),stock INTEGER NOT NULL CHECK(stock>=0),offer_label TEXT,offer_percent INTEGER CHECK(offer_percent BETWEEN 1 AND 90),offer_ends_at TEXT,image_url TEXT,is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0,1)),sizes TEXT NOT NULL DEFAULT '[]',colors TEXT NOT NULL DEFAULT '[]',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT);
+        CREATE TABLE IF NOT EXISTS product_images(id INTEGER PRIMARY KEY,product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,image_url TEXT NOT NULL UNIQUE,position INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+        CREATE INDEX IF NOT EXISTS idx_product_images_product ON product_images(product_id,position);
         CREATE TABLE IF NOT EXISTS admin_audit(id INTEGER PRIMARY KEY,admin_id INTEGER REFERENCES admins(id) ON DELETE SET NULL,action TEXT NOT NULL,product_id INTEGER,detail TEXT NOT NULL,at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
-        CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,product_id INTEGER NOT NULL REFERENCES products(id),product_name TEXT NOT NULL,product_size TEXT NOT NULL DEFAULT '',quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 10),unit_price_minor INTEGER NOT NULL CHECK(unit_price_minor>=0),offer_label TEXT,total_minor INTEGER NOT NULL CHECK(total_minor>=0),status TEXT NOT NULL DEFAULT 'placed',idem_key TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,idem_key));
+        CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,product_id INTEGER NOT NULL REFERENCES products(id),product_name TEXT NOT NULL,product_size TEXT NOT NULL DEFAULT '',product_color TEXT NOT NULL DEFAULT '',quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 10),unit_price_minor INTEGER NOT NULL CHECK(unit_price_minor>=0),offer_label TEXT,total_minor INTEGER NOT NULL CHECK(total_minor>=0),status TEXT NOT NULL DEFAULT 'placed',idem_key TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,idem_key));
         CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id);
         CREATE TABLE IF NOT EXISTS store_contact(id INTEGER PRIMARY KEY CHECK(id=1),mobile TEXT NOT NULL DEFAULT '',email TEXT NOT NULL,updated_at INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS homepage_content(id INTEGER PRIMARY KEY CHECK(id=1),eyebrow TEXT NOT NULL,headline TEXT NOT NULL,accent_word TEXT NOT NULL,description TEXT NOT NULL,primary_label TEXT NOT NULL,primary_href TEXT NOT NULL,secondary_label TEXT NOT NULL,secondary_href TEXT NOT NULL,hero_image_url TEXT NOT NULL DEFAULT '',featured_product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+        CREATE TABLE IF NOT EXISTS style_enquiries(id INTEGER PRIMARY KEY,name TEXT NOT NULL,email TEXT NOT NULL,phone TEXT NOT NULL DEFAULT '',preferred_contact TEXT NOT NULL,product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,product_name TEXT NOT NULL,product_size TEXT NOT NULL DEFAULT '',product_color TEXT NOT NULL DEFAULT '',quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 10),message TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
         """)
         bootstrap_admin(db)
         db.execute("INSERT OR IGNORE INTO store_contact(id,mobile,email,updated_at) VALUES(1,'','hello@fashionwe.com',?)", (int(time.time()),))
+        db.execute("INSERT OR IGNORE INTO homepage_content(id,eyebrow,headline,accent_word,description,primary_label,primary_href,secondary_label,secondary_href) VALUES(1,?,?,?,?,?,?,?,?)", ("NEW SEASON · 2026", "Everyday elegance, woven for every story.", "elegance", "Thoughtful silhouettes across everyday essentials and occasion wear for the whole family.", "Shop the collection", "/products.html", "Explore categories", "/women.html"))
         order_columns = {row["name"] for row in db.execute("PRAGMA table_info(orders)")}
         for column in ("ship_phone", "ship_country", "ship_state", "ship_district", "ship_area", "ship_door_no", "ship_pincode"):
             if column not in order_columns:
@@ -132,6 +137,10 @@ def init_db():
         if "payment_status" not in order_columns:
             db.execute("ALTER TABLE orders ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'unpaid'")
         product_columns = {row["name"] for row in db.execute("PRAGMA table_info(products)")}
+        if "description" not in product_columns:
+            db.execute("ALTER TABLE products ADD COLUMN description TEXT NOT NULL DEFAULT ''")
+        if "colors" not in product_columns:
+            db.execute("ALTER TABLE products ADD COLUMN colors TEXT NOT NULL DEFAULT '[]'")
         if "image_url" not in product_columns:
             db.execute("ALTER TABLE products ADD COLUMN image_url TEXT")
         if "is_active" not in product_columns:
@@ -152,8 +161,15 @@ def init_db():
                 base, extra = divmod(product["stock"], len(configured))
                 inventory = {size: base + (1 if index < extra else 0) for index, size in enumerate(configured)}
                 db.execute("UPDATE products SET size_stock=? WHERE id=?", (json.dumps(inventory, ensure_ascii=False), product["id"]))
+        for product in db.execute("SELECT id,image_url FROM products WHERE image_url IS NOT NULL AND image_url<>''").fetchall():
+            db.execute(
+                "INSERT OR IGNORE INTO product_images(product_id,image_url,position) VALUES(?,?,0)",
+                (product["id"], product["image_url"]),
+            )
         if "product_size" not in order_columns:
             db.execute("ALTER TABLE orders ADD COLUMN product_size TEXT NOT NULL DEFAULT ''")
+        if "product_color" not in order_columns:
+            db.execute("ALTER TABLE orders ADD COLUMN product_color TEXT NOT NULL DEFAULT ''")
 
 
 init_db()
@@ -182,7 +198,7 @@ def periodic_session_cleanup():
         _last_cleanup = stamp
     if PRODUCTION and request.scheme != "https":
         return ("", 308, {"Location": request.url.replace("http://", "https://", 1)})
-    if request.path.startswith("/api/admin/products/") and request.path.endswith("/image"):
+    if (request.path.startswith("/api/admin/products/") and request.path.endswith("/image")) or request.path == "/api/admin/homepage/image":
         request.max_content_length = MAX_IMAGE_REQUEST_BYTES
 
 
@@ -379,13 +395,29 @@ def normalize_offer(value):
     return {"offer_label": label.strip(), "offer_percent": percent, "offer_ends_at": normalized_end}
 
 
-def product_row(row):
+def product_row(row, db=None):
     result = dict(row)
+    if db is not None:
+        image_rows = db.execute(
+            "SELECT image_url FROM product_images WHERE product_id=? ORDER BY position ASC,id ASC",
+            (result["id"],),
+        ).fetchall()
+        images = [item["image_url"] for item in image_rows]
+        if not images and result.get("image_url"):
+            images = [result["image_url"]]
+        result["image_urls"] = images
+        result["image_url"] = images[0] if images else None
     if "sizes" in result:
         try:
             result["sizes"] = json.loads(result["sizes"] or "[]")
         except (TypeError, json.JSONDecodeError):
             result["sizes"] = []
+    if "colors" in result:
+        try:
+            result["colors"] = json.loads(result["colors"] or "[]")
+        except (TypeError, json.JSONDecodeError):
+            result["colors"] = []
+        result["colors"] = normalize_colors(result["colors"])
     if "size_stock" in result:
         try:
             result["size_stock"] = json.loads(result["size_stock"] or "{}")
@@ -419,6 +451,57 @@ def normalize_sizes(value):
         seen.add(key)
         result.append(size)
     return result
+
+
+def normalize_colors(value):
+    if value is None:
+        return []
+    if not isinstance(value, list) or len(value) > 20:
+        raise ValueError("Provide up to 20 colour options")
+    result, seen = [], set()
+    swatches = {
+        "sand": "#D7C2A3", "olive": "#82845D", "slate": "#737B87",
+        "black": "#24211E", "jet": "#24211E", "white": "#F7F5EF", "ivory": "#F2EBDD",
+        "cream": "#E9DFC9", "beige": "#D8C5A8", "taupe": "#9A8878", "brown": "#795548",
+        "camel": "#B88A5A", "tan": "#C19A6B", "red": "#B33B32", "maroon": "#6E2638",
+        "burgundy": "#702F3D", "pink": "#E6A6B2", "blush": "#D9A49B", "rose": "#C77B83",
+        "coral": "#E88470", "orange": "#D9823B", "rust": "#A9573B", "yellow": "#E5C45B",
+        "mustard": "#C89B32", "green": "#66806A", "sage": "#A4AD91", "forest": "#365744",
+        "teal": "#3F8580", "turquoise": "#55AFA8", "blue": "#53799B", "navy": "#293C59",
+        "sky": "#83B6D2", "lavender": "#B8A7C9", "purple": "#765A8E", "lilac": "#C3A6CA",
+        "gray": "#929397", "grey": "#929397", "charcoal": "#45464A", "silver": "#B8B9BC", "gold": "#C6A04B",
+    }
+    for color in value:
+        if isinstance(color, dict) and set(color) == {"name", "hex"}:
+            name, swatch = color["name"], color["hex"]
+        elif isinstance(color, str):
+            name = color
+            key = name.strip().casefold()
+            swatch = swatches.get(key)
+            if not swatch:
+                swatch = next((shade for word, shade in swatches.items() if re.search(r"\b" + re.escape(word) + r"\b", key)), "#A99C8B")
+        else:
+            raise ValueError("Each colour must be a name")
+        if not isinstance(name, str) or not isinstance(swatch, str):
+            raise ValueError("Colour names must be text")
+        name, swatch = name.strip(), swatch.strip().upper()
+        if not 1 <= len(name) <= 30 or re.search(r"[<>,:\x00-\x1f\x7f]", name) or not re.fullmatch(r"#[0-9A-F]{6}", swatch):
+            raise ValueError("Colour names must be 1-30 safe characters")
+        key = name.casefold()
+        if key in seen:
+            raise ValueError("Colour names must be unique")
+        seen.add(key)
+        result.append({"name": name, "hex": swatch})
+    return result
+
+
+def normalize_description(value):
+    if not isinstance(value, str):
+        raise ValueError("Product description must be text")
+    description = value.strip()
+    if len(description) > 2000 or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", description):
+        raise ValueError("Product description must be 2,000 characters or fewer")
+    return description
 
 
 def normalize_size_stock(value, sizes, fallback_stock=0, previous=None):
@@ -623,7 +706,7 @@ def admin_products():
         return error
     with connect_db() as db:
         rows = db.execute("SELECT * FROM products ORDER BY id DESC").fetchall()
-    return jsonify([product_row(row) for row in rows])
+        return jsonify([product_row(row, db) for row in rows])
 
 
 def contact_data(row):
@@ -637,6 +720,187 @@ def public_contact():
     response = jsonify(contact_data(row))
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@app.post("/api/style-enquiries")
+def submit_style_enquiry():
+    rejected = require_csrf()
+    if rejected:
+        return rejected
+    fields = ("name", "email", "phone", "preferred_contact", "product_id", "size", "color", "quantity", "message")
+    body, error = admin_json_body(fields, ())
+    if error:
+        return error
+    name, email, phone = body["name"], body["email"], body["phone"]
+    preferred, size, color, message = body["preferred_contact"], body["size"], body["color"], body["message"]
+    if not all(isinstance(value, str) for value in (name, email, phone, preferred, size, color, message)):
+        return jsonify(error="Please complete the enquiry form"), 400
+    name, email, phone, size, color, message = name.strip(), email.strip().lower(), phone.strip(), size.strip(), color.strip(), message.strip()
+    if not 2 <= len(name) <= 100 or re.search(r"[<>\x00-\x1f\x7f]", name):
+        return jsonify(error="Enter a valid full name"), 400
+    if len(email) > 254 or not EMAIL_RE.fullmatch(email):
+        return jsonify(error="Enter a valid email address"), 400
+    if phone and (len(phone) > 30 or not re.fullmatch(r"[+()0-9\s-]{7,30}", phone)):
+        return jsonify(error="Enter a valid phone or WhatsApp number"), 400
+    if preferred not in ("email", "phone", "whatsapp"):
+        return jsonify(error="Choose a valid preferred contact method"), 400
+    if preferred != "email" and not phone:
+        return jsonify(error="Add a phone number for your preferred contact method"), 400
+    if not 5 <= len(message) <= 2000 or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", message):
+        return jsonify(error="Message must be between 5 and 2,000 characters"), 400
+    product_id, quantity = body["product_id"], body["quantity"]
+    if type(product_id) is not int or product_id < 1 or type(quantity) is not int or not 1 <= quantity <= 10:
+        return jsonify(error="Choose a garment and a quantity from 1 to 10"), 400
+    with connect_db() as db:
+        product = db.execute("SELECT id,name,sizes,colors FROM products WHERE id=? AND is_active=1", (product_id,)).fetchone()
+        if not product:
+            return jsonify(error="Choose an available garment"), 400
+        sizes = json.loads(product["sizes"] or "[]")
+        colors = json.loads(product["colors"] or "[]")
+        if sizes and size not in sizes:
+            return jsonify(error="Choose a size for this garment"), 400
+        if not sizes and size:
+            return jsonify(error="This garment has no size options"), 400
+        if colors and color not in {item["name"] for item in colors}:
+            return jsonify(error="Choose a colour for this garment"), 400
+        if not colors and color:
+            return jsonify(error="This garment has no colour options"), 400
+        wait = hit_limit(("style-enquiries", request.remote_addr or "unknown"), 5, 3600)
+        if wait:
+            return rate_error(wait)
+        cursor = db.execute("INSERT INTO style_enquiries(name,email,phone,preferred_contact,product_id,product_name,product_size,product_color,quantity,message) VALUES(?,?,?,?,?,?,?,?,?,?)", (name, email, phone, preferred, product_id, product["name"], size, color, quantity, message))
+    return jsonify(ok=True, enquiry_id=cursor.lastrowid), 201
+
+
+@app.get("/api/admin/style-enquiries")
+def admin_style_enquiries():
+    _, error = admin_guard()
+    if error:
+        return error
+    with connect_db() as db:
+        rows = db.execute("SELECT id,name,email,phone,preferred_contact,product_name,product_size,product_color,quantity,message,created_at FROM style_enquiries ORDER BY id DESC").fetchall()
+    response = jsonify([dict(row) for row in rows])
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def homepage_data(row):
+    return {key: row[key] for key in ("eyebrow", "headline", "accent_word", "description", "primary_label", "primary_href", "secondary_label", "secondary_href", "hero_image_url", "featured_product_id")}
+
+
+def normalize_homepage(body):
+    text_limits = {"eyebrow": 80, "headline": 120, "accent_word": 30, "description": 350, "primary_label": 40, "secondary_label": 40}
+    clean = {}
+    for field, maximum in text_limits.items():
+        value = body.get(field)
+        if not isinstance(value, str):
+            raise ValueError(f"{field.replace('_', ' ').capitalize()} must be text")
+        value = value.strip()
+        if not value or len(value) > maximum or re.search(r"[<>\x00-\x1f\x7f]", value):
+            raise ValueError(f"{field.replace('_', ' ').capitalize()} must be 1-{maximum} safe characters")
+        clean[field] = value
+    for field in ("primary_href", "secondary_href"):
+        value = body.get(field)
+        if not isinstance(value, str) or not value.startswith("/") or value.startswith("//") or len(value) > 300 or not re.fullmatch(r"/[A-Za-z0-9._~/?#=&%-]*", value):
+            raise ValueError("Hero button links must point to a page on this store")
+        clean[field] = value
+    if clean["accent_word"].casefold() not in clean["headline"].casefold():
+        raise ValueError("The highlighted word must appear in the headline")
+    featured = body.get("featured_product_id")
+    if featured is not None and (type(featured) is not int or featured < 1):
+        raise ValueError("Choose a valid featured product")
+    clean["featured_product_id"] = featured
+    return clean
+
+
+@app.get("/api/homepage")
+def public_homepage():
+    with connect_db() as db:
+        row = db.execute("SELECT * FROM homepage_content WHERE id=1").fetchone()
+    response = jsonify(homepage_data(row))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/api/admin/homepage")
+def admin_homepage():
+    _, error = admin_guard()
+    if error:
+        return error
+    with connect_db() as db:
+        row = db.execute("SELECT * FROM homepage_content WHERE id=1").fetchone()
+    return jsonify(homepage_data(row))
+
+
+@app.put("/api/admin/homepage")
+def admin_update_homepage():
+    admin_user, error = admin_guard(mutating=True)
+    if error:
+        return error
+    required = ("eyebrow", "headline", "accent_word", "description", "primary_label", "primary_href", "secondary_label", "secondary_href", "featured_product_id")
+    body, error = admin_json_body(required, ())
+    if error:
+        return error
+    try:
+        clean = normalize_homepage(body)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    with connect_db() as db:
+        if clean["featured_product_id"] is not None and not db.execute("SELECT 1 FROM products WHERE id=? AND is_active=1", (clean["featured_product_id"],)).fetchone():
+            return jsonify(error="Choose an active featured product"), 400
+        before = db.execute("SELECT * FROM homepage_content WHERE id=1").fetchone()
+        db.execute("UPDATE homepage_content SET eyebrow=?,headline=?,accent_word=?,description=?,primary_label=?,primary_href=?,secondary_label=?,secondary_href=?,featured_product_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=1", (clean["eyebrow"], clean["headline"], clean["accent_word"], clean["description"], clean["primary_label"], clean["primary_href"], clean["secondary_label"], clean["secondary_href"], clean["featured_product_id"]))
+        updated = db.execute("SELECT * FROM homepage_content WHERE id=1").fetchone()
+        db.execute("INSERT INTO admin_audit(admin_id,action,product_id,detail) VALUES(?,?,NULL,?)", (admin_user["id"], "homepage.update", json.dumps({"before": homepage_data(before), "after": homepage_data(updated)}, separators=(",", ":"))))
+    return jsonify(homepage_data(updated))
+
+
+@app.post("/api/admin/homepage/image")
+def admin_upload_homepage_image():
+    admin_user, error = admin_guard(mutating=True)
+    if error:
+        return error
+    if request.mimetype != "multipart/form-data" or request.form or set(request.files) != {"image"}:
+        return jsonify(error="Upload exactly one image file"), 400
+    upload = request.files["image"]
+    data = upload.stream.read(MAX_IMAGE_BYTES + 1)
+    if not upload.filename or not data or len(data) > MAX_IMAGE_BYTES:
+        return jsonify(error="Choose an image smaller than 5 MB"), 400
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(io.BytesIO(data)) as probe:
+                if probe.format not in {"JPEG", "PNG", "WEBP"} or probe.width * probe.height > MAX_IMAGE_PIXELS:
+                    raise ValueError("Unsupported image")
+                probe.verify()
+            with Image.open(io.BytesIO(data)) as source:
+                image = ImageOps.exif_transpose(source)
+                if image.width * image.height > MAX_IMAGE_PIXELS or getattr(image, "is_animated", False):
+                    raise ValueError("Unsupported image")
+                rgba = image.convert("RGBA")
+                flattened = Image.new("RGB", rgba.size, "white")
+                flattened.paste(rgba, mask=rgba.getchannel("A"))
+                flattened.thumbnail((1800, 1800), Image.Resampling.LANCZOS)
+                output = io.BytesIO()
+                flattened.save(output, format="JPEG", quality=88, optimize=True)
+                image_bytes = output.getvalue()
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError, Image.DecompressionBombWarning):
+        return jsonify(error="Use a valid JPEG, PNG, or WebP image under 25 megapixels"), 400
+    PRODUCT_IMAGE_DIR.mkdir(parents=True, exist_ok=True)
+    filename = uuid.uuid4().hex + ".jpg"
+    destination = PRODUCT_IMAGE_DIR / filename
+    image_url = "/product-images/" + filename
+    destination.write_bytes(image_bytes)
+    try:
+        with connect_db() as db:
+            before = db.execute("SELECT hero_image_url FROM homepage_content WHERE id=1").fetchone()["hero_image_url"]
+            db.execute("UPDATE homepage_content SET hero_image_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=1", (image_url,))
+            updated = db.execute("SELECT * FROM homepage_content WHERE id=1").fetchone()
+            db.execute("INSERT INTO admin_audit(admin_id,action,product_id,detail) VALUES(?,?,NULL,?)", (admin_user["id"], "homepage.image", json.dumps({"before": {"hero_image_url": before}, "after": {"hero_image_url": image_url}}, separators=(",", ":"))))
+    except Exception:
+        destination.unlink(missing_ok=True)
+        raise
+    return jsonify(homepage_data(updated))
 
 
 @app.get("/api/admin/contact")
@@ -680,7 +944,7 @@ def admin_add_product():
     admin_user, error = admin_guard(mutating=True)
     if error:
         return error
-    body, error = admin_json_body(("name", "category", "price_minor", "stock"), ("offer", "sizes", "size_stock"))
+    body, error = admin_json_body(("name", "category", "price_minor", "stock"), ("offer", "sizes", "size_stock", "colors", "description"))
     if error:
         return error
     name, category, price, stock = body["name"], body["category"], body["price_minor"], body["stock"]
@@ -694,16 +958,19 @@ def admin_add_product():
         offer = normalize_offer(body.get("offer"))
         sizes = normalize_sizes(body.get("sizes"))
         size_stock = normalize_size_stock(body.get("size_stock"), sizes, stock)
+        colors = normalize_colors(body.get("colors"))
+        description = normalize_description(body.get("description", ""))
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
     name = name.strip()
     with connect_db() as db:
         stock = sum(size_stock.values()) if sizes else stock
-        cursor = db.execute("INSERT INTO products(name,category,price_minor,stock,offer_label,offer_percent,offer_ends_at,sizes,size_stock) VALUES(?,?,?,?,?,?,?,?,?)", (name, category, price, stock, offer["offer_label"], offer["offer_percent"], offer["offer_ends_at"], json.dumps(sizes, ensure_ascii=False), json.dumps(size_stock, ensure_ascii=False)))
+        cursor = db.execute("INSERT INTO products(name,description,category,price_minor,stock,offer_label,offer_percent,offer_ends_at,sizes,size_stock,colors) VALUES(?,?,?,?,?,?,?,?,?,?,?)", (name, description, category, price, stock, offer["offer_label"], offer["offer_percent"], offer["offer_ends_at"], json.dumps(sizes, ensure_ascii=False), json.dumps(size_stock, ensure_ascii=False), json.dumps(colors, ensure_ascii=False)))
         product_id = cursor.lastrowid
         created = db.execute("SELECT * FROM products WHERE id=?", (product_id,)).fetchone()
-        db.execute("INSERT INTO admin_audit(admin_id,action,product_id,detail) VALUES(?,?,?,?)", (admin_user["id"], "product.create", product_id, json.dumps({"after": product_row(created)}, separators=(",", ":"))))
-    return jsonify(product_row(created)), 201
+        db.execute("INSERT INTO admin_audit(admin_id,action,product_id,detail) VALUES(?,?,?,?)", (admin_user["id"], "product.create", product_id, json.dumps({"after": product_row(created, db)}, separators=(",", ":"))))
+        result = product_row(created, db)
+    return jsonify(result), 201
 
 
 @app.patch("/api/admin/products/<int:product_id>")
@@ -711,7 +978,7 @@ def admin_edit_product(product_id):
     admin_user, error = admin_guard(mutating=True)
     if error:
         return error
-    body, error = admin_json_body((), ("name", "category", "price_minor", "stock", "offer", "is_active", "sizes", "size_stock"))
+    body, error = admin_json_body((), ("name", "description", "category", "price_minor", "stock", "offer", "is_active", "sizes", "size_stock", "colors"))
     if error:
         return error
     if not body:
@@ -729,6 +996,8 @@ def admin_edit_product(product_id):
     try:
         offer = normalize_offer(body["offer"]) if "offer" in body else None
         sizes = normalize_sizes(body["sizes"]) if "sizes" in body else None
+        colors = normalize_colors(body["colors"]) if "colors" in body else None
+        description = normalize_description(body["description"]) if "description" in body else None
         size_stock = body.get("size_stock")
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
@@ -736,21 +1005,23 @@ def admin_edit_product(product_id):
         before = db.execute("SELECT * FROM products WHERE id=?", (product_id,)).fetchone()
         if not before:
             return jsonify(error="Product not found"), 404
-        before_data = product_row(before)
-        previous_data = product_row(before)
+        before_data = product_row(before, db)
+        previous_data = product_row(before, db)
         next_sizes = sizes if sizes is not None else previous_data["sizes"]
         try:
             next_size_stock = normalize_size_stock(size_stock, next_sizes, body.get("stock", before["stock"]), previous_data["size_stock"])
         except ValueError as exc:
             return jsonify(error=str(exc)), 400
         next_stock = sum(next_size_stock.values()) if next_sizes else body.get("stock", before["stock"])
-        next_data = {"name": body.get("name", before["name"]).strip(), "category": body.get("category", before["category"]), "price_minor": body.get("price_minor", before["price_minor"]), "stock": next_stock, "size_stock": next_size_stock, "is_active": int(body.get("is_active", bool(before["is_active"]))), "sizes": next_sizes, "offer_label": before["offer_label"], "offer_percent": before["offer_percent"], "offer_ends_at": before["offer_ends_at"]}
+        next_colors = colors if colors is not None else previous_data.get("colors", [])
+        next_data = {"name": body.get("name", before["name"]).strip(), "description": description if description is not None else before["description"], "category": body.get("category", before["category"]), "price_minor": body.get("price_minor", before["price_minor"]), "stock": next_stock, "size_stock": next_size_stock, "is_active": int(body.get("is_active", bool(before["is_active"]))), "sizes": next_sizes, "colors": next_colors, "offer_label": before["offer_label"], "offer_percent": before["offer_percent"], "offer_ends_at": before["offer_ends_at"]}
         if "offer" in body:
             next_data.update(offer)
-        db.execute("UPDATE products SET name=?,category=?,price_minor=?,stock=?,is_active=?,sizes=?,size_stock=?,offer_label=?,offer_percent=?,offer_ends_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (next_data["name"], next_data["category"], next_data["price_minor"], next_data["stock"], next_data["is_active"], json.dumps(next_data["sizes"], ensure_ascii=False), json.dumps(next_data["size_stock"], ensure_ascii=False), next_data["offer_label"], next_data["offer_percent"], next_data["offer_ends_at"], product_id))
+        db.execute("UPDATE products SET name=?,description=?,category=?,price_minor=?,stock=?,is_active=?,sizes=?,size_stock=?,colors=?,offer_label=?,offer_percent=?,offer_ends_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (next_data["name"], next_data["description"], next_data["category"], next_data["price_minor"], next_data["stock"], next_data["is_active"], json.dumps(next_data["sizes"], ensure_ascii=False), json.dumps(next_data["size_stock"], ensure_ascii=False), json.dumps(next_data["colors"], ensure_ascii=False), next_data["offer_label"], next_data["offer_percent"], next_data["offer_ends_at"], product_id))
         updated = db.execute("SELECT * FROM products WHERE id=?", (product_id,)).fetchone()
-        db.execute("INSERT INTO admin_audit(admin_id,action,product_id,detail) VALUES(?,?,?,?)", (admin_user["id"], "product.update", product_id, json.dumps({"before": before_data, "after": product_row(updated)}, separators=(",", ":"))))
-    return jsonify(product_row(updated))
+        db.execute("INSERT INTO admin_audit(admin_id,action,product_id,detail) VALUES(?,?,?,?)", (admin_user["id"], "product.update", product_id, json.dumps({"before": before_data, "after": product_row(updated, db)}, separators=(",", ":"))))
+        result = product_row(updated, db)
+    return jsonify(result)
 
 
 @app.delete("/api/admin/products/<int:product_id>")
@@ -764,9 +1035,13 @@ def admin_delete_product(product_id):
             return jsonify(error="Product not found"), 404
         if db.execute("SELECT 1 FROM orders WHERE product_id=? LIMIT 1", (product_id,)).fetchone():
             return jsonify(error="This product has order history and cannot be deleted. Set its stock to zero instead."), 409
+        image_urls = [row["image_url"] for row in db.execute("SELECT image_url FROM product_images WHERE product_id=?", (product_id,)).fetchall()]
         db.execute("DELETE FROM products WHERE id=?", (product_id,))
-        db.execute("INSERT INTO admin_audit(admin_id,action,product_id,detail) VALUES(?,?,?,?)", (admin_user["id"], "product.delete", product_id, json.dumps({"before": product_row(product)}, separators=(",", ":"))))
-    remove_product_image(product["image_url"])
+        db.execute("INSERT INTO admin_audit(admin_id,action,product_id,detail) VALUES(?,?,?,?)", (admin_user["id"], "product.delete", product_id, json.dumps({"before": product_row(product, db)}, separators=(",", ":"))))
+    for image_url in image_urls:
+        remove_product_image(image_url)
+    if product["image_url"] not in image_urls:
+        remove_product_image(product["image_url"])
     return jsonify(ok=True)
 
 
@@ -779,7 +1054,7 @@ def admin_orders():
     if error:
         return error
     with connect_db() as db:
-        rows = db.execute("""SELECT o.id,o.user_id,o.product_id,o.product_name,o.product_size,o.quantity,o.unit_price_minor,
+        rows = db.execute("""SELECT o.id,o.user_id,o.product_id,o.product_name,o.product_size,o.product_color,o.quantity,o.unit_price_minor,
             o.offer_label,o.total_minor,o.status,o.payment_status,o.created_at,o.ship_phone,o.ship_country,
             o.ship_state,o.ship_district,o.ship_area,o.ship_door_no,o.ship_pincode,o.ship_landmark,
             u.name AS customer_name,u.email AS customer_email
@@ -864,69 +1139,111 @@ def admin_upload_product_image(product_id):
     admin_user, error = admin_guard(mutating=True)
     if error:
         return error
-    if request.mimetype != "multipart/form-data" or request.form or set(request.files) != {"image"}:
-        return jsonify(error="Upload exactly one image file"), 400
-    upload = request.files["image"]
-    if not upload.filename:
-        return jsonify(error="Choose an image file"), 400
-    data = upload.stream.read(MAX_IMAGE_BYTES + 1)
-    if not data or len(data) > MAX_IMAGE_BYTES:
-        return jsonify(error="Image must be smaller than 5 MB"), 400
+    if request.mimetype != "multipart/form-data" or request.form:
+        return jsonify(error="Upload image files only"), 400
+    uploads = request.files.getlist("images")
+    if not uploads:
+        uploads = request.files.getlist("image")
+    if not uploads:
+        return jsonify(error="Choose at least one image file"), 400
+    if len(uploads) > 10:
+        return jsonify(error="Upload up to 10 images at a time"), 400
     with connect_db() as db:
         before = db.execute("SELECT * FROM products WHERE id=?", (product_id,)).fetchone()
     if not before:
         return jsonify(error="Product not found"), 404
-
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", Image.DecompressionBombWarning)
-            with Image.open(io.BytesIO(data)) as probe:
-                if probe.format not in {"JPEG", "PNG", "WEBP"} or probe.width * probe.height > MAX_IMAGE_PIXELS:
-                    raise ValueError("Unsupported image")
-                probe.verify()
-            with Image.open(io.BytesIO(data)) as source:
-                image = ImageOps.exif_transpose(source)
-                if image.width * image.height > MAX_IMAGE_PIXELS or getattr(image, "is_animated", False):
-                    raise ValueError("Unsupported image")
-                rgba = image.convert("RGBA")
-                flattened = Image.new("RGB", rgba.size, "white")
-                flattened.paste(rgba, mask=rgba.getchannel("A"))
-                flattened.thumbnail((1800, 1800), Image.Resampling.LANCZOS)
-                output = io.BytesIO()
-                flattened.save(output, format="JPEG", quality=88, optimize=True)
-                image_bytes = output.getvalue()
-    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError, Image.DecompressionBombWarning):
-        return jsonify(error="Use a valid JPEG, PNG, or WebP image under 25 megapixels"), 400
-
-    PRODUCT_IMAGE_DIR.mkdir(parents=True, exist_ok=True)
-    filename = uuid.uuid4().hex + ".jpg"
-    destination = PRODUCT_IMAGE_DIR / filename
-    image_url = "/product-images/" + filename
-    destination.write_bytes(image_bytes)
+    saved = []
+    destinations = []
     try:
         with connect_db() as db:
-            db.execute("UPDATE products SET image_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (image_url, product_id))
+            count = db.execute("SELECT COUNT(*) FROM product_images WHERE product_id=?", (product_id,)).fetchone()[0]
+            if count + len(uploads) > 20:
+                return jsonify(error="A product can have up to 20 images"), 400
+            for upload in uploads:
+                if not upload.filename:
+                    raise ValueError("Choose an image file")
+                data = upload.stream.read(MAX_IMAGE_BYTES + 1)
+                if not data or len(data) > MAX_IMAGE_BYTES:
+                    raise ValueError("Image must be smaller than 5 MB")
+                try:
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("error", Image.DecompressionBombWarning)
+                        with Image.open(io.BytesIO(data)) as probe:
+                            if probe.format not in {"JPEG", "PNG", "WEBP"} or probe.width * probe.height > MAX_IMAGE_PIXELS:
+                                raise ValueError("Unsupported image")
+                            probe.verify()
+                        with Image.open(io.BytesIO(data)) as source:
+                            image = ImageOps.exif_transpose(source)
+                            if image.width * image.height > MAX_IMAGE_PIXELS or getattr(image, "is_animated", False):
+                                raise ValueError("Unsupported image")
+                            rgba = image.convert("RGBA")
+                            flattened = Image.new("RGB", rgba.size, "white")
+                            flattened.paste(rgba, mask=rgba.getchannel("A"))
+                            flattened.thumbnail((1800, 1800), Image.Resampling.LANCZOS)
+                            output = io.BytesIO()
+                            flattened.save(output, format="JPEG", quality=88, optimize=True)
+                except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError, Image.DecompressionBombWarning):
+                    raise ValueError("Use a valid JPEG, PNG, or WebP image under 25 megapixels")
+                PRODUCT_IMAGE_DIR.mkdir(parents=True, exist_ok=True)
+                filename = uuid.uuid4().hex + ".jpg"
+                destination = PRODUCT_IMAGE_DIR / filename
+                destination.write_bytes(output.getvalue())
+                destinations.append(destination)
+                image_url = "/product-images/" + filename
+                position = db.execute("SELECT COALESCE(MAX(position),-1)+1 FROM product_images WHERE product_id=?", (product_id,)).fetchone()[0]
+                db.execute("INSERT INTO product_images(product_id,image_url,position) VALUES(?,?,?)", (product_id, image_url, position))
+                saved.append(image_url)
+            cover = db.execute("SELECT image_url FROM product_images WHERE product_id=? ORDER BY position ASC,id ASC LIMIT 1", (product_id,)).fetchone()
+            db.execute("UPDATE products SET image_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (cover["image_url"] if cover else None, product_id))
             updated = db.execute("SELECT * FROM products WHERE id=?", (product_id,)).fetchone()
-            db.execute("INSERT INTO admin_audit(admin_id,action,product_id,detail) VALUES(?,?,?,?)", (admin_user["id"], "product.image", product_id, json.dumps({"before": {"image_url": before["image_url"]}, "after": {"image_url": image_url}}, separators=(",", ":"))))
+            db.execute("INSERT INTO admin_audit(admin_id,action,product_id,detail) VALUES(?,?,?,?)", (admin_user["id"], "product.images.add", product_id, json.dumps({"added": saved}, separators=(",", ":"))))
+            result_data = product_row(updated, db)
+    except ValueError as error:
+        for destination in destinations:
+            destination.unlink(missing_ok=True)
+        return jsonify(error=str(error)), 400
     except Exception:
-        destination.unlink(missing_ok=True)
+        for destination in destinations:
+            destination.unlink(missing_ok=True)
         raise
-    remove_product_image(before["image_url"])
-    return jsonify(product_row(updated))
+    return jsonify(result_data)
+
+
+@app.delete("/api/admin/products/<int:product_id>/image")
+def admin_delete_product_image(product_id):
+    admin_user, error = admin_guard(mutating=True)
+    if error:
+        return error
+    body, error = admin_json_body(("image_url",), ())
+    if error:
+        return error
+    image_url = body["image_url"]
+    with connect_db() as db:
+        row = db.execute("SELECT 1 FROM product_images WHERE product_id=? AND image_url=?", (product_id, image_url)).fetchone()
+        if not row:
+            return jsonify(error="Image not found"), 404
+        db.execute("DELETE FROM product_images WHERE product_id=? AND image_url=?", (product_id, image_url))
+        cover = db.execute("SELECT image_url FROM product_images WHERE product_id=? ORDER BY position ASC,id ASC LIMIT 1", (product_id,)).fetchone()
+        db.execute("UPDATE products SET image_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (cover["image_url"] if cover else None, product_id))
+        updated = db.execute("SELECT * FROM products WHERE id=?", (product_id,)).fetchone()
+        db.execute("INSERT INTO admin_audit(admin_id,action,product_id,detail) VALUES(?,?,?,?)", (admin_user["id"], "product.image.remove", product_id, json.dumps({"removed": image_url}, separators=(",", ":"))))
+        result_data = product_row(updated, db)
+    remove_product_image(image_url)
+    return jsonify(result_data)
 
 
 @app.get("/api/products")
 def public_products():
     stamp = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-    with connect_db() as db:
-        rows = db.execute("SELECT id,name,category,price_minor,stock,offer_label,offer_percent,offer_ends_at,image_url,is_active,sizes,size_stock FROM products WHERE is_active=1 ORDER BY id DESC").fetchall()
     result = []
-    for row in rows:
-        item = product_row(row)
-        if item["offer_ends_at"] and item["offer_ends_at"] <= stamp:
-            item["offer_label"] = item["offer_percent"] = item["offer_ends_at"] = None
-        item["discounted_price_minor"] = (item["price_minor"] * (100 - item["offer_percent"]) + 50) // 100 if item["offer_percent"] else None
-        result.append(item)
+    with connect_db() as db:
+        rows = db.execute("SELECT id,name,description,category,price_minor,stock,offer_label,offer_percent,offer_ends_at,image_url,is_active,sizes,size_stock,colors FROM products WHERE is_active=1 ORDER BY id DESC").fetchall()
+        for row in rows:
+            item = product_row(row, db)
+            if item["offer_ends_at"] and item["offer_ends_at"] <= stamp:
+                item["offer_label"] = item["offer_percent"] = item["offer_ends_at"] = None
+            item["discounted_price_minor"] = (item["price_minor"] * (100 - item["offer_percent"]) + 50) // 100 if item["offer_percent"] else None
+            result.append(item)
     return jsonify(result)
 
 
@@ -986,7 +1303,7 @@ def place_order():
     rejected = require_csrf()
     if rejected:
         return rejected
-    body, error = admin_json_body(("product_id", "quantity", "delivery"), ("size",))
+    body, error = admin_json_body(("product_id", "quantity", "delivery"), ("size", "color"))
     if error:
         return error
     product_id, quantity = body["product_id"], body["quantity"]
@@ -995,6 +1312,9 @@ def place_order():
     product_size = body.get("size", "")
     if not isinstance(product_size, str) or len(product_size) > 20:
         return jsonify(error="Choose a valid product size", field="size"), 400
+    product_color = body.get("color", "")
+    if not isinstance(product_color, str) or len(product_color) > 30:
+        return jsonify(error="Choose a valid product colour", field="color"), 400
     delivery, delivery_error = validate_delivery(body["delivery"])
     if delivery_error:
         message, field = delivery_error
@@ -1008,11 +1328,11 @@ def place_order():
         db.execute("BEGIN IMMEDIATE")
         existing = db.execute("SELECT * FROM orders WHERE user_id=? AND idem_key=?", (user["id"], idem_key)).fetchone()
         if existing:
-            if existing["product_id"] != product_id or existing["quantity"] != quantity or existing["product_size"] != product_size:
+            if existing["product_id"] != product_id or existing["quantity"] != quantity or existing["product_size"] != product_size or existing["product_color"] != product_color:
                 result = (jsonify(error="Idempotency key was already used for another purchase"), 409)
             else:
                 stock = product_row(db.execute("SELECT * FROM products WHERE id=?", (existing["product_id"],)).fetchone())
-                order = {key: existing[key] for key in ("id", "product_name", "product_size", "quantity", "unit_price_minor", "offer_label", "total_minor", "status", "payment_status")}
+                order = {key: existing[key] for key in ("id", "product_name", "product_size", "product_color", "quantity", "unit_price_minor", "offer_label", "total_minor", "status", "payment_status")}
                 ship_to = {key.removeprefix("ship_"): existing["ship_" + key] for key in ("phone", "country", "state", "district", "area", "door_no", "pincode", "landmark")}
                 result = (jsonify(order=order, ship_to=ship_to, stock_left=stock["size_stock"].get(product_size, stock["stock"]) if stock else 0), 200)
         else:
@@ -1023,6 +1343,10 @@ def place_order():
                 result = (jsonify(error="Choose one of this product's available sizes", field="size"), 400)
             elif not product_sizes and product_size:
                 result = (jsonify(error="This product does not have size options", field="size"), 400)
+            elif (product_colors := json.loads(product["colors"] or "[]")) and product_color not in {color["name"] for color in product_colors}:
+                result = (jsonify(error="Choose one of this product's available colours", field="color"), 400)
+            elif not json.loads(product["colors"] or "[]") and product_color:
+                result = (jsonify(error="This product does not have colour options", field="color"), 400)
             elif (available := product_row(product)["size_stock"].get(product_size, product["stock"])) < quantity:
                 result = (jsonify(error=f"Only {available} left" if available else "Sold out"), 409)
             else:
@@ -1051,12 +1375,12 @@ def place_order():
                         remaining = current_product["size_stock"].get(product_size, current_product["stock"])
                         result = (jsonify(error=f"Only {remaining} left" if remaining else "Sold out"), 409)
                     else:
-                        cursor = db.execute("INSERT INTO orders(user_id,product_id,product_name,product_size,quantity,unit_price_minor,offer_label,total_minor,idem_key,ship_phone,ship_country,ship_state,ship_district,ship_area,ship_door_no,ship_pincode,ship_landmark) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (user["id"], product_id, product["name"], product_size, quantity, unit_price, product["offer_label"] if live_offer else None, unit_price * quantity, idem_key, delivery["phone"], delivery["country"], delivery["state"], delivery["district"], delivery["area"], delivery["door_no"], delivery["pincode"], delivery["landmark"] or None))
-                        order_row = db.execute("SELECT id,product_name,product_size,quantity,unit_price_minor,offer_label,total_minor,status,payment_status,ship_phone,ship_country,ship_state,ship_district,ship_area,ship_door_no,ship_pincode,ship_landmark FROM orders WHERE id=?", (cursor.lastrowid,)).fetchone()
+                        cursor = db.execute("INSERT INTO orders(user_id,product_id,product_name,product_size,product_color,quantity,unit_price_minor,offer_label,total_minor,idem_key,ship_phone,ship_country,ship_state,ship_district,ship_area,ship_door_no,ship_pincode,ship_landmark) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (user["id"], product_id, product["name"], product_size, product_color, quantity, unit_price, product["offer_label"] if live_offer else None, unit_price * quantity, idem_key, delivery["phone"], delivery["country"], delivery["state"], delivery["district"], delivery["area"], delivery["door_no"], delivery["pincode"], delivery["landmark"] or None))
+                        order_row = db.execute("SELECT id,product_name,product_size,product_color,quantity,unit_price_minor,offer_label,total_minor,status,payment_status,ship_phone,ship_country,ship_state,ship_district,ship_area,ship_door_no,ship_pincode,ship_landmark FROM orders WHERE id=?", (cursor.lastrowid,)).fetchone()
                         current_product = product_row(db.execute("SELECT * FROM products WHERE id=?", (product_id,)).fetchone())
                         stock_left = current_product["size_stock"].get(product_size, current_product["stock"])
                         ship_to = {key.removeprefix("ship_"): order_row["ship_" + key] for key in ("phone", "country", "state", "district", "area", "door_no", "pincode", "landmark")}
-                        order_data = {key: order_row[key] for key in ("id", "product_name", "product_size", "quantity", "unit_price_minor", "offer_label", "total_minor", "status", "payment_status")}
+                        order_data = {key: order_row[key] for key in ("id", "product_name", "product_size", "product_color", "quantity", "unit_price_minor", "offer_label", "total_minor", "status", "payment_status")}
                         result = (jsonify(order=order_data, ship_to=ship_to, stock_left=stock_left), 201)
     return result
 

@@ -111,7 +111,7 @@ async function testWishlist() {
   const addToBag = descendants(cards[0]).find((node) => node.textContent === 'Add to bag');
   assert.equal(addToBag.disabled, false);
   addToBag.fire('click');
-  assert.deepEqual(page.read('fashionwe-cart'), [{ productId: 1, size: 'S', quantity: 1 }]);
+  assert.deepEqual(page.read('fashionwe-cart'), [{ productId: 1, size: 'S', color: '', quantity: 1 }]);
   const remove = descendants(cards[0]).find((node) => node.textContent === 'Remove');
   remove.fire('click');
   assert.deepEqual(page.read('fashionwe-wishlist'), [2]);
